@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Agent Substrate Spark backup nightly at 03:00
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

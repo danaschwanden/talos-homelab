@@ -1,0 +1,78 @@
+# Smoke-test ActorTemplate in atespace `{{SUBSTRATE_ATESPACE}}`.
+# Rendered from cluster.env into build/substrate/counter-template.yaml.
+# Created with:
+#   kubectl ate create actor-template -f build/substrate/counter-template.yaml
+metadata:
+  atespace: {{SUBSTRATE_ATESPACE}}
+  name: counter
+workerSelector:
+  matchLabels:
+    workload: {{SUBSTRATE_WORKLOAD_LABEL}}
+containers:
+  - name: counter
+    image: {{COUNTER_IMAGE}}
+    command:
+      - python3
+      - -u
+      - -c
+      - |
+        import http.server, os, threading
+
+        lock = threading.Lock()
+        mem = 0
+        path = "/home/counter/count.txt"
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def _send(self, code, body):
+                data = body.encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self._send(200, "ok\n")
+
+            def do_POST(self):
+                global mem
+                n = int(self.headers.get("Content-Length", 0))
+                if n > 0:
+                    self.rfile.read(n)
+                with lock:
+                    mem += 1
+                    disk = 1
+                    if os.path.exists(path):
+                        with open(path, "r") as f:
+                            disk = int(f.read().strip()) + 1
+                    with open(path, "w") as f:
+                        f.write(str(disk))
+                        f.flush()
+                        os.fsync(f.fileno())
+                    body = f"mem={mem} disk={disk}\n"
+                self._send(200, body)
+
+        http.server.ThreadingHTTPServer(("", 80), Handler).serve_forever()
+    wakeupProbe:
+      httpGet:
+        path: /readyz
+        port: 80
+    volumeMounts:
+      - name: data
+        mountPath: /home/counter
+resources:
+  limits:
+    - name: cpu
+      quantity: "1"
+    - name: memory
+      quantity: 512Mi
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_MEMORY
+  # `gs://` is Substrate's canonical location URI scheme; atelet routes it to
+  # RustFS via ate-storage-config (ATE_STORAGE_BACKEND=s3).
+  storageLocation: gs://{{SNAPSHOT_BUCKET}}/{{SUBSTRATE_ATESPACE}}/counter/
+volumes:
+  - name: data
+    durableDir: {}

@@ -1,0 +1,8 @@
+# Talos Image Factory schematic for control-plane and worker Nodes.
+# Register with:
+#   curl -fsSL -X POST --data-binary @build/talos/schematic.yaml https://factory.talos.dev/schematics
+# Put the returned ID into TALOS_SCHEMATIC in cluster.env.
+customization:
+  systemExtensions:
+    officialExtensions:
+      - siderolabs/intel-ucode

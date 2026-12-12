@@ -1,0 +1,8 @@
+#!ipxe
+:retry
+dhcp || goto retry
+imgfree
+set base http://{{CONTROLPLANE_IP}}:{{NETBOOT_HTTP_PORT}}
+kernel ${base}/assets/vmlinuz-amd64 talos.platform=metal initrd=initramfs-amd64.xz slab_nomerge pti=on console=tty0 console=ttyS0,115200n8 init_on_alloc=1 init_on_free=1 printk.devkmsg=on talos.config=${base}/config/worker.yaml || goto retry
+initrd ${base}/assets/initramfs-amd64.xz || goto retry
+boot || goto retry

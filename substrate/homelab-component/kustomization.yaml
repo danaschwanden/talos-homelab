@@ -1,0 +1,71 @@
+# Minimal Kustomize Component adapting upstream's GKE-default manifests/ate-install/base
+# for Talos Linux + Spark homelab. Rendered from cluster.env into
+# build/substrate/homelab-component/.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - empty-credential-provider.yaml
+
+patches:
+  # 1. Shared S3 storage settings (consumed via envFrom by atelet and ate-api-server).
+  #    Credentials come from Secret/ate-storage-credentials created in Phase 3.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: ate-storage-config
+        namespace: {{SUBSTRATE_NAMESPACE}}
+      data:
+        ATE_STORAGE_BACKEND: s3
+        AWS_REGION: {{RUSTFS_REGION}}
+        AWS_ENDPOINT_URL: http://{{SPARK_IP}}:{{RUSTFS_PORT}}
+        AWS_S3_USE_PATH_STYLE: "true"
+
+  # 2. Replace GKE hostPath image-credential-provider volumes on atelet with
+  #    portable emptyDir + ConfigMap (mounted as a single file via subPath).
+  - patch: |-
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: atelet
+        namespace: {{SUBSTRATE_NAMESPACE}}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: atelet
+                volumeMounts:
+                  - name: image-credential-provider-config
+                    mountPath: /run/image-credential-provider/config.yaml
+                    subPath: config.yaml
+                    readOnly: true
+            volumes:
+              - name: image-credential-provider-bin
+                hostPath: null
+                emptyDir: {}
+              - name: image-credential-provider-config
+                hostPath: null
+                configMap:
+                  name: atelet-empty-credential-provider
+
+  # 3. Delete GKE-only Managed Prometheus PodMonitoring resource.
+  - patch: |-
+      $patch: delete
+      apiVersion: monitoring.googleapis.com/v1
+      kind: PodMonitoring
+      metadata:
+        name: atenet-router-envoy
+        namespace: {{SUBSTRATE_NAMESPACE}}
+
+  # 4. Disable OTLP export to GKE-managed OTel collector; keep console logs.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: ate-otel-config
+        namespace: {{SUBSTRATE_NAMESPACE}}
+      data:
+        OTEL_TRACES_EXPORTER: none
+        OTEL_METRICS_EXPORTER: none
+        OTEL_LOGS_EXPORTER: console

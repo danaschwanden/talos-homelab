@@ -1,0 +1,76 @@
+# Agent Substrate external state on the Spark ({{SPARK_IP}}):
+#   - PostgreSQL (control-plane state store, TLS 1.3 + scram-sha-256)
+#   - RustFS     (GA S3-compatible snapshot store, HTTP on trusted LAN)
+#
+# Rendered from cluster.env into build/substrate/spark/compose.yaml.
+# Start on the Spark with:
+#   sudo docker compose -f compose.yaml up -d
+#
+# Runtime secrets live next to this file and are never committed:
+#   postgres-password   superuser password for the `postgres` role
+#   rustfs.env          RUSTFS_ACCESS_KEY=... and RUSTFS_SECRET_KEY=...
+# Pinned TLS certificate for Postgres lives at /srv/substrate/certs/postgres.{crt,key}.
+name: substrate
+
+services:
+  postgres:
+    image: {{POSTGRES_IMAGE}}
+    restart: unless-stopped
+    ports:
+      - "{{SPARK_IP}}:{{POSTGRES_PORT}}:5432"
+    environment:
+      POSTGRES_DB: {{POSTGRES_DB}}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets:
+      - postgres-password
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/postgres.crt
+      - -c
+      - ssl_key_file=/certs/postgres.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      - ate-postgres-data:/var/lib/postgresql
+      - /srv/substrate/certs/postgres.crt:/certs/postgres.crt:ro
+      - /srv/substrate/certs/postgres.key:/certs/postgres.key:ro
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "{{POSTGRES_DB}}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rustfs:
+    image: {{RUSTFS_IMAGE}}
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    ports:
+      - "{{SPARK_IP}}:{{RUSTFS_PORT}}:9000"
+      - "{{SPARK_IP}}:{{RUSTFS_CONSOLE_PORT}}:9001"
+    env_file: rustfs.env
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+    volumes:
+      - rustfs-data:/data
+
+secrets:
+  postgres-password:
+    file: ./postgres-password
+
+# Back up both volumes together (see docs/03-operations.md).
+volumes:
+  ate-postgres-data:
+  rustfs-data:

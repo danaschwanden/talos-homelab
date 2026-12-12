@@ -1,0 +1,101 @@
+# HTTP netboot Deployment pinned to {{CONTROLPLANE_HOSTNAME}}:{{NETBOOT_HTTP_PORT}}.
+# ConfigMaps `nginx-config` and `boot-ipxe` are generated with content hashes
+# via kustomization.yaml so edits to nginx.conf or boot.ipxe roll nginx cleanly.
+#
+# Upgrading all workers is just bumping TALOS_VERSION in cluster.env, running
+# `python3 render.py` + `kubectl apply -k build/netboot/`, and rebooting workers.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx
+  namespace: netboot
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      initContainers:
+        - name: fetch-assets
+          image: {{CURL_IMAGE}}
+          securityContext:
+            runAsUser: 0
+          env:
+            - name: TALOS_VERSION
+              value: "{{TALOS_VERSION}}"
+            - name: SCHEMATIC
+              value: "{{TALOS_SCHEMATIC}}"
+          command: ["/bin/sh", "-euc"]
+          args:
+            - |
+              WANT="${TALOS_VERSION} ${SCHEMATIC}"
+              if [ -f /assets/vmlinuz-amd64 ] && [ -f /assets/initramfs-amd64.xz ] \
+                 && [ "$(cat /assets/version.txt 2>/dev/null || true)" = "${WANT}" ]; then
+                echo "cached: ${WANT}"
+                exit 0
+              fi
+              BASE="https://factory.talos.dev/image/${SCHEMATIC}/${TALOS_VERSION}"
+              curl -fsSL --retry 3 -o /assets/vmlinuz-amd64.tmp      "${BASE}/kernel-amd64"
+              curl -fsSL --retry 3 -o /assets/initramfs-amd64.xz.tmp "${BASE}/initramfs-amd64.xz"
+              mv /assets/vmlinuz-amd64.tmp      /assets/vmlinuz-amd64
+              mv /assets/initramfs-amd64.xz.tmp /assets/initramfs-amd64.xz
+              printf '%s\n' "${WANT}" > /assets/version.txt
+              chmod 0644 /assets/vmlinuz-amd64 /assets/initramfs-amd64.xz /assets/version.txt
+              ls -lh /assets
+          volumeMounts:
+            - name: assets
+              mountPath: /assets
+      containers:
+        - name: nginx
+          image: {{NGINX_IMAGE}}
+          ports:
+            - containerPort: {{NETBOOT_HTTP_PORT}}
+              hostPort: {{NETBOOT_HTTP_PORT}}
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: boot-ipxe
+              mountPath: /srv/ipxe
+              readOnly: true
+            - name: assets
+              mountPath: /srv/assets
+              readOnly: true
+            - name: config
+              mountPath: /srv/config
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /assets/version.txt
+              port: {{NETBOOT_HTTP_PORT}}
+            initialDelaySeconds: 3
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: nginx-config
+        - name: boot-ipxe
+          configMap:
+            name: boot-ipxe
+        - name: assets
+          hostPath:
+            path: /var/lib/netboot/assets
+            type: DirectoryOrCreate
+        - name: config
+          secret:
+            secretName: machine-config
+            defaultMode: 0444

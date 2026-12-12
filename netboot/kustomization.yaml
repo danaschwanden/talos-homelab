@@ -1,0 +1,30 @@
+# Inspect the full netboot stack (including content-hashed ConfigMaps) before applying:
+#   kubectl kustomize build/netboot/
+#
+# Deploy or upgrade in one command (after creating Secret/machine-config):
+#   kubectl apply -k build/netboot/
+#
+# Using configMapGenerator appends a content hash to each ConfigMap name, so any
+# edit to dnsmasq.conf, nginx.conf, or boot.ipxe automatically rolls the affected
+# Deployment (eliminating Kubernetes's stale subPath ConfigMap mount trap).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - dnsmasq.yaml
+  - nginx.yaml
+
+configMapGenerator:
+  - name: dnsmasq-config
+    namespace: netboot
+    files:
+      - dnsmasq.conf
+  - name: nginx-config
+    namespace: netboot
+    files:
+      - nginx.conf
+  - name: boot-ipxe
+    namespace: netboot
+    files:
+      - boot.ipxe

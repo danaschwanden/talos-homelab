@@ -1,0 +1,28 @@
+# Declarative ate-setup configuration for Agent Substrate {{SUBSTRATE_VERSION}}.
+# Rendered from cluster.env into build/substrate/substrate-install.yaml.
+# Contains no secrets; see docs/02-agent-substrate.md for the full deploy command.
+apiVersion: install.ate.dev/v1alpha1
+kind: SubstrateInstall
+
+namespace: {{SUBSTRATE_NAMESPACE}}
+
+# Pins Substrate system infrastructure pods to {{CONTROLPLANE_HOSTNAME}}, which
+# carries `ate.dev/workloadType=ate-system-infra` from talos/controlplane.yaml.
+cordonSystemInfraComponents: true
+
+# Official pre-built multi-arch OCI images (no `ko` builds, no private registry).
+images:
+  repo: {{SUBSTRATE_IMAGE_REPO}}
+  tag: {{SUBSTRATE_VERSION}}
+
+atenet:
+  dataplane: envoy
+
+storage:
+  bucketName: {{SNAPSHOT_BUCKET}}
+
+ateapi:
+  authz:
+    enabled: true
+  postgres:
+    schema: {{POSTGRES_SCHEMA}}

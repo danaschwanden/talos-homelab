@@ -1,7 +1,16 @@
 .DS_Store
-controlplane.yaml
+
+# Rendered manifests generated from cluster.env via `python3 render.py`
+build/
+
+# Generated Talos secrets and machine configs (contain tokens/keys — never commit)
 secrets.yaml
-worker.yaml
 talosconfig
+controlplane.yaml
+worker.yaml
 kubeconfig
 metal-amd64.iso
+
+# Spark runtime secrets (created directly on the Spark — never commit)
+substrate/spark/postgres-password
+substrate/spark/rustfs.env

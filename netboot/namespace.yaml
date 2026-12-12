@@ -1,0 +1,10 @@
+# Pod Security Admission labels are required: Talos defaults all non-kube-system
+# namespaces to `baseline`, which rejects hostNetwork, hostPath, and NET_ADMIN.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netboot
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged

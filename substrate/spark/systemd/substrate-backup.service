@@ -1,0 +1,21 @@
+# Nightly synchronized backup of Agent Substrate state on the Spark ({{SPARK_IP}}):
+#   1. Dumps PostgreSQL ({{POSTGRES_DB}}) in custom format (14-day retention)
+#   2. Mirrors RustFS bucket ({{SNAPSHOT_BUCKET}}) to {{SPARK_BACKUP_DIR}}
+#
+# Install on the Spark (see docs/03-operations.md):
+#   sudo install -m 0644 systemd/substrate-backup.service systemd/substrate-backup.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now substrate-backup.timer
+[Unit]
+Description=Nightly backup of Agent Substrate PostgreSQL and RustFS on the Spark
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory={{SPARK_STACK_DIR}}
+EnvironmentFile={{SPARK_STACK_DIR}}/rustfs.env
+ExecStart=/usr/bin/install -d -m 0700 {{SPARK_BACKUP_DIR}}
+ExecStart=/bin/sh -euc 'docker compose -f compose.yaml exec -T postgres pg_dump -U postgres -d {{POSTGRES_DB}} --format=custom > "{{SPARK_BACKUP_DIR}}/substrate-$(date +%%F).pgdump"'
+ExecStart=/bin/sh -euc 'AWS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY" AWS_REGION="{{RUSTFS_REGION}}" aws --endpoint-url "http://{{SPARK_IP}}:{{RUSTFS_PORT}}" s3 sync "s3://{{SNAPSHOT_BUCKET}}/" "{{SPARK_BACKUP_DIR}}/{{SNAPSHOT_BUCKET}}/" --delete'
+ExecStart=/usr/bin/find {{SPARK_BACKUP_DIR}} -maxdepth 1 -name 'substrate-*.pgdump' -mtime +14 -delete

@@ -1,0 +1,68 @@
+# Cilium {{CILIUM_VERSION}} Helm values for Talos {{TALOS_VERSION}} + Agent Substrate {{SUBSTRATE_VERSION}}.
+#
+# Installed explicitly with:
+#   helm upgrade --install cilium cilium/cilium \
+#     --version "${CILIUM_VERSION}" \
+#     --namespace kube-system \
+#     --values build/cilium/values.yaml
+
+ipam:
+  mode: kubernetes
+
+# Full eBPF kube-proxy replacement talking to Talos's built-in KubePrism.
+kubeProxyReplacement: true
+k8sServiceHost: localhost
+k8sServicePort: 7445
+
+# Leave bpf.masquerade at its default (false): enabling bpf.masquerade on Talos
+# conflicts with Talos's default forwardKubeDNSToHost=true and breaks CoreDNS.
+# Cilium's default enableIPv4Masquerade (true) still SNATs pod egress to the
+# Spark ({{SPARK_IP}}) using the Node's LAN IP (matching pg_hba.conf's {{CLUSTER_SUBNET}}).
+
+# CRITICAL for Agent Substrate: disable socket-layer ClusterIP rewriting inside
+# pod network namespaces so gVisor sandboxes and atenet Envoy proxies always
+# see original ClusterIP destinations and process traffic cleanly at the tc layer.
+socketLB:
+  hostNamespaceOnly: true
+
+# Talos manages cgroup v2 natively; do not let Cilium auto-mount it.
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+
+# Exact minimal Linux capabilities required by Cilium on Talos Linux.
+securityContext:
+  capabilities:
+    ciliumAgent:
+      - CHOWN
+      - KILL
+      - NET_ADMIN
+      - NET_RAW
+      - IPC_LOCK
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    cleanCiliumState:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_RESOURCE
+
+# Pin the Cilium Operator to {{CONTROLPLANE_HOSTNAME}} (1 replica) to keep RAM free on workers.
+operator:
+  replicas: 1
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+
+# Live eBPF observability for Actor flows, DNS queries, and NetworkPolicy drops.
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: ""
+  ui:
+    enabled: false
