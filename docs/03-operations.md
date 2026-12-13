@@ -313,7 +313,7 @@ talosctl -n <worker-ip> reset --graceful=false --reboot \
 | Symptom | Likely cause | Check |
 |---|---|---|
 | `ate-api-server` logs `certificate is not valid for ${SPARK_IP}` | Postgres cert missing `IP:${SPARK_IP}` SAN | `openssl x509 -in /srv/substrate/certs/postgres.crt -noout -ext subjectAltName` |
-| `ate-api-server` logs `no pg_hba.conf entry` | Plaintext attempt or wrong username | Confirm `sslmode=verify-full` and `${POSTGRES_OWNER_USER}` / `${POSTGRES_READWRITE_USER}` |
+| `ate-api-server` logs `no pg_hba.conf entry` | Plaintext attempt, wrong username, or cross-subnet NAT changing source IP | Confirm `sslmode=verify-full`, `${POSTGRES_OWNER_USER}` / `${POSTGRES_READWRITE_USER}`, and that `pg_hba.conf` matches the source IP Postgres sees |
 | `atelet` `CrashLoopBackOff` (`read-only file system`) | GKE host-path mount still present in `atelet` | `kubectl kustomize ~/src/substrate/manifests/ate-install/base \| grep -n /home/kubernetes` |
 | `ate-setup` fails with `unknown setting` | Typo or removed key in `substrate-install.yaml` | Compare keys against `~/src/substrate/docs/guides/operator-install.md` |
 | `ate-setup` fails with `no matches for kind PodMonitoring` | Homelab Component not attached to `base` | Check `git -C ~/src/substrate diff manifests/ate-install/base/kustomization.yaml` |

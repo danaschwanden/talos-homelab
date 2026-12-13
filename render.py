@@ -32,15 +32,14 @@ def validate_values(values: dict[str, str]) -> None:
         sys.exit(f"error: CLUSTER_SUBNET must be a valid IPv4 CIDR (e.g. 10.0.2.0/24): {exc}")
 
     seen_ips: dict[str, str] = {}
-    ip_entries = [
+    cluster_ip_entries = [
         ("GATEWAY_IP", values.get("GATEWAY_IP", "")),
         ("CONTROLPLANE_IP", values.get("CONTROLPLANE_IP", "")),
-        ("SPARK_IP", values.get("SPARK_IP", "")),
     ]
     for idx, ip in enumerate(values.get("WORKER_IPS", "").split(), 1):
-        ip_entries.append((f"WORKER_IPS[{idx}]", ip))
+        cluster_ip_entries.append((f"WORKER_IPS[{idx}]", ip))
 
-    for label, raw_ip in ip_entries:
+    for label, raw_ip in cluster_ip_entries:
         try:
             addr = ipaddress.IPv4Address(raw_ip)
         except ValueError:
@@ -50,6 +49,16 @@ def validate_values(values: dict[str, str]) -> None:
         if raw_ip in seen_ips:
             sys.exit(f"error: duplicate IP {raw_ip} used by both {seen_ips[raw_ip]} and {label}")
         seen_ips[raw_ip] = label
+
+    # SPARK_IP may live in CLUSTER_SUBNET or on any other routed subnet/VLAN,
+    # so validate IPv4 syntax and non-collision without requiring subnet membership.
+    raw_spark_ip = values.get("SPARK_IP", "")
+    try:
+        ipaddress.IPv4Address(raw_spark_ip)
+    except ValueError:
+        sys.exit(f"error: SPARK_IP is not a valid IPv4 address: {raw_spark_ip!r}")
+    if raw_spark_ip in seen_ips:
+        sys.exit(f"error: duplicate IP {raw_spark_ip} used by both {seen_ips[raw_spark_ip]} and SPARK_IP")
 
     for key in PORT_KEYS:
         raw_port = values.get(key, "")
