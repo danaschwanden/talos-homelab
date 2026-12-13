@@ -7,7 +7,7 @@ kind: SubstrateInstall
 namespace: {{SUBSTRATE_NAMESPACE}}
 
 # Pins Substrate system infrastructure pods to {{CONTROLPLANE_HOSTNAME}}, which
-# carries `ate.dev/workloadType=ate-system-infra` from talos/controlplane.yaml.
+# carries `ate.dev/workloadType=ate-system-infra` from talos/controlplane-patch.yaml.
 cordonSystemInfraComponents: true
 
 # Official pre-built multi-arch OCI images (no `ko` builds, no private registry).

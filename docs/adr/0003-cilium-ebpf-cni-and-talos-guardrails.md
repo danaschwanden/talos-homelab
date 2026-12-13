@@ -26,7 +26,7 @@ flowchart TB
 
 ## Decision
 
-We disable Talos's bundled Flannel CNI (`KubeFlannelCNIConfig` `$patch: delete`) and `kube-proxy` (`KubeProxyConfig: enabled: false`) in [`talos/controlplane.yaml`](../../talos/controlplane.yaml), and install **Cilium `v1.20.5`** via [`cilium/values.yaml`](../../cilium/values.yaml) with three deliberate, load-bearing settings:
+We disable Talos's bundled Flannel CNI (`KubeFlannelCNIConfig` `$patch: delete`) and `kube-proxy` (`KubeProxyConfig: enabled: false`) in [`talos/controlplane-patch.yaml`](../../talos/controlplane-patch.yaml), and install **Cilium `v1.20.5`** via [`cilium/values.yaml`](../../cilium/values.yaml) with three deliberate, load-bearing settings:
 
 1. **`kubeProxyReplacement: true` over Talos KubePrism (`localhost:7445`):** Eliminates `kube-proxy` and `iptables` chains, reducing overhead on the 2-core FW2Bs while giving us real kernel-level eBPF enforcement of Agent Substrate's `ate-system` and per-`WorkerPool` `NetworkPolicy` objects (plus live flow visibility via Hubble).
 2. **`socketLB.hostNamespaceOnly: true`:** Disables Cilium's socket-level ClusterIP translation inside pod network namespaces so gVisor sandboxes and `atenet` Envoy proxies always see original ClusterIP destinations and process traffic cleanly at the `tc` layer. **Do not remove this setting** when tuning Cilium.

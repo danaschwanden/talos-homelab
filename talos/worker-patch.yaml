@@ -1,0 +1,41 @@
+# Complete Talos {{TALOS_VERSION}} worker patch (shared by all netbooted workers).
+# Pure Talos v1.14 multi-document YAML — applied in one flag:
+#   talosctl gen config ... --config-patch-worker @build/talos/worker-patch.yaml
+
+# 1. CRITICAL: explicitly delete Talos v1.14's default UnattendedInstallConfig so
+#    workers NEVER write a bootloader to local disk (disk holds STATE + EPHEMERAL only).
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+$patch: delete
+---
+# 2. Accept hostnames from router DHCP reservations (option 12), so all workers
+#    share a single worker.yaml config.
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+---
+# 3. Load-bearing placement label for Agent Substrate: gVisor memory Snapshots
+#    record CPU feature flags, so pinning all Workers to this homogeneous hardware
+#    label guarantees every Actor can migrate freely across all worker Nodes.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  hardware: {{WORKER_HARDWARE_LABEL}}
+---
+# 4. Protect 8 GB workers from hard OOM lockups.
+apiVersion: v1alpha1
+kind: KubeletConfig
+config:
+  systemReserved:
+    memory: 512Mi
+  evictionHard:
+    memory.available: 250Mi
+---
+# 5. Kernel sysctls for gVisor sandboxes (Agent Substrate).
+#    Note: `user.max_user_namespaces` relaxes a Talos KSPP default on workers only.
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  vm.max_map_count: "262144"
+  user.max_user_namespaces: "11255"
+  net.ipv4.conf.all.proxy_arp: "1"

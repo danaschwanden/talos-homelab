@@ -219,7 +219,7 @@ talosctl -n <worker-ip> reset --graceful=false --reboot \
 
 ## 6. Updating `worker.yaml` on Live Workers
 
-Whenever you change `cluster.env` or [`talos/worker.yaml`](../talos/worker.yaml):
+Whenever you change `cluster.env` or [`talos/worker-patch.yaml`](../talos/worker-patch.yaml):
 
 ```bash
 python3 render.py
@@ -229,8 +229,8 @@ source cluster.env
 talosctl gen config "${CLUSTER_NAME}" "https://${CONTROLPLANE_IP}:6443" \
   --with-secrets secrets.yaml \
   --talos-version "${TALOS_VERSION}" \
-  --config-patch-control-plane @build/talos/controlplane.yaml \
-  --config-patch-worker @build/talos/worker.yaml \
+  --config-patch-control-plane @build/talos/controlplane-patch.yaml \
+  --config-patch-worker @build/talos/worker-patch.yaml \
   --with-docs=false --with-examples=false --force --output-dir .
 
 # 2. Validate strictly

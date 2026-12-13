@@ -1,0 +1,45 @@
+# Complete Talos {{TALOS_VERSION}} control-plane patch for {{CONTROLPLANE_HOSTNAME}}.
+# Pure Talos v1.14 multi-document YAML — applied in one flag:
+#   talosctl gen config ... --config-patch-control-plane @build/talos/controlplane-patch.yaml
+#
+# Talos v1.14+ ships Kubernetes 1.37 (PodCertificateRequest and ClusterTrustBundle
+# are GA by default) and enables KubePrism (localhost:7445) by default.
+
+# 1. Unattended disk install via CEL selector (Talos refuses to overwrite an
+#    in-use disk when wipe is false; set TALOS_CONTROLPLANE_WIPE="true" in
+#    cluster.env only when cleanly reprovisioning an existing OS disk).
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+installer:
+  image: factory.talos.dev/metal-installer/{{TALOS_SCHEMATIC}}:{{TALOS_VERSION}}
+provisioning:
+  diskSelector:
+    match: {{TALOS_CONTROLPLANE_DISK_MATCH}}
+  wipe: {{TALOS_CONTROLPLANE_WIPE}}
+---
+# 2. Static hostname (`auto: "off"` disables Talos's default machine-ID hostname).
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: {{CONTROLPLANE_HOSTNAME}}
+---
+# 3. Allow netboot and Substrate system-infra pods to schedule on {{CONTROLPLANE_HOSTNAME}},
+#    and label it for Substrate's `cordonSystemInfraComponents: true`.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  ate.dev/workloadType: ate-system-infra
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete
+---
+# 4. Disable bundled Flannel CNI so Cilium provides eBPF networking and real
+#    kernel-level NetworkPolicy enforcement.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+# 5. Disable kube-proxy so Cilium runs in full eBPF kube-proxy-replacement mode.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false

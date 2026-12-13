@@ -34,7 +34,7 @@ source cluster.env         # loads all variables into this shell session
 ### 2. Router preparation (do this first)
 
 1. Create **static DHCP reservations** matching `CONTROLPLANE_IP`, `WORKER_IPS`, and *(for Part 2)* `SPARK_IP` in `cluster.env`.
-2. Set the **hostname** (DHCP option 12) in each worker reservation to match `WORKER_NAMES`. Because [`talos/worker.yaml`](../talos/worker.yaml) sets `HostnameConfig` to `auto: "off"` with no static name, all workers pick up their own hostname from DHCP and share a single `worker.yaml`.
+2. Set the **hostname** (DHCP option 12) in each worker reservation to match `WORKER_NAMES`. Because [`talos/worker-patch.yaml`](../talos/worker-patch.yaml) sets `HostnameConfig` to `auto: "off"` with no static name, all workers pick up their own hostname from DHCP and share a single `worker.yaml`.
 3. **Confirm the router is NOT sending PXE options** (DHCP options 66 `next-server` and 67 `filename` must be empty). Your router serves IP leases; `dnsmasq` on the control plane runs in `proxy` mode and adds only the PXE options.
 
 ### 3. Workstation tools
@@ -81,17 +81,19 @@ talosctl gen secrets -o secrets.yaml
 
 Two pure **Talos v1.14** multi-document files capture the entire cluster configuration — zero legacy `machine:` / `cluster:` blocks:
 
-- **[`build/talos/controlplane.yaml`](../talos/controlplane.yaml):** `UnattendedInstallConfig`, `HostnameConfig`, `KubeNodeConfig` (removes `NoSchedule` taint + labels `ate.dev/workloadType=ate-system-infra`), deletes `KubeFlannelCNIConfig`, disables `KubeProxyConfig`.
-- **[`build/talos/worker.yaml`](../talos/worker.yaml):** explicitly deletes `UnattendedInstallConfig` (guarantees netboot-every-boot), `HostnameConfig` (`auto: "off"` for DHCP option 12), `KubeNodeConfig` (`hardware: ${WORKER_HARDWARE_LABEL}`), `KubeletConfig`, `SysctlConfig` (gVisor sysctls).
+- **[`build/talos/controlplane-patch.yaml`](../talos/controlplane-patch.yaml):** `UnattendedInstallConfig`, `HostnameConfig`, `KubeNodeConfig` (removes `NoSchedule` taint + labels `ate.dev/workloadType=ate-system-infra`), deletes `KubeFlannelCNIConfig`, disables `KubeProxyConfig`.
+- **[`build/talos/worker-patch.yaml`](../talos/worker-patch.yaml):** explicitly deletes `UnattendedInstallConfig` (guarantees netboot-every-boot), `HostnameConfig` (`auto: "off"` for DHCP option 12), `KubeNodeConfig` (`hardware: ${WORKER_HARDWARE_LABEL}`), `KubeletConfig`, `SysctlConfig` (gVisor sysctls).
 
 Because Talos v1.14 ships **Kubernetes 1.37**, `PodCertificateRequest` and `ClusterTrustBundle` are GA (`certificates.k8s.io/v1`) and enabled by default, and **KubePrism** (`localhost:7445`) is enabled by default.
+
+> **Output location:** `build/talos/` only holds the rendered *patch* inputs (because `python3 render.py` wipes and recreates `build/` on every run). The command below passes `--output-dir .`, writing the generated full machine configs (`./controlplane.yaml`, `./worker.yaml`) and client config (`./talosconfig`) to the **repo root** (all gitignored).
 
 ```bash
 talosctl gen config "${CLUSTER_NAME}" "https://${CONTROLPLANE_IP}:6443" \
   --with-secrets secrets.yaml \
   --talos-version "${TALOS_VERSION}" \
-  --config-patch-control-plane @build/talos/controlplane.yaml \
-  --config-patch-worker @build/talos/worker.yaml \
+  --config-patch-control-plane @build/talos/controlplane-patch.yaml \
+  --config-patch-worker @build/talos/worker-patch.yaml \
   --with-docs=false --with-examples=false --output-dir .
 ```
 
@@ -101,8 +103,9 @@ talosctl gen config "${CLUSTER_NAME}" "https://${CONTROLPLANE_IP}:6443" \
 talosctl validate --config controlplane.yaml --mode metal --strict
 talosctl validate --config worker.yaml       --mode metal --strict
 
-# Control plane: NVMe unattended install, Flannel removed, kube-proxy disabled
-grep -A5 'kind: UnattendedInstallConfig' controlplane.yaml
+# Control plane: NVMe unattended install, taint removed + system-infra label, Flannel removed, kube-proxy disabled
+grep -A6 'kind: UnattendedInstallConfig' controlplane.yaml
+grep -A5 'kind: KubeNodeConfig'          controlplane.yaml   # expect ate-system-infra label and NO taints block
 grep -c  'kind: KubeFlannelCNIConfig'    controlplane.yaml   # expect 0
 grep -A2 'kind: KubeProxyConfig'         controlplane.yaml   # expect enabled: false
 

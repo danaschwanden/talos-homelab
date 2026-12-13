@@ -72,7 +72,7 @@ flowchart LR
     rule --> fw --> pool
 ```
 
-- **FW2B boot model:** Full RAM-only Talos netboot ([talos#11317](https://github.com/siderolabs/talos/issues/11317)) is still evolving. [`talos/worker.yaml`](talos/worker.yaml) deletes Talos v1.14's `UnattendedInstallConfig`, so workers netboot on **every** boot and use mSATA strictly for `STATE` + `EPHEMERAL` (no bootloader written). Both AMI BIOS and coreboot (built-in iPXE ROM) work without reflashing.
+- **FW2B boot model:** Full RAM-only Talos netboot ([talos#11317](https://github.com/siderolabs/talos/issues/11317)) is still evolving. [`talos/worker-patch.yaml`](talos/worker-patch.yaml) deletes Talos v1.14's `UnattendedInstallConfig`, so workers netboot on **every** boot and use mSATA strictly for `STATE` + `EPHEMERAL` (no bootloader written). Both AMI BIOS and coreboot (built-in iPXE ROM) work without reflashing.
 
 ---
 
@@ -104,7 +104,7 @@ talos-homelab/
 │   ├── 03-operations.md                   # Part 3: Upgrades, DR backups/restores, triage, risks
 │   └── adr/
 │       └── 0001..0005-*.md                # Five load-bearing Architecture Decision Records
-├── talos/                                 # schematic.yaml, controlplane.yaml, worker.yaml
+├── talos/                                 # schematic.yaml, controlplane-patch.yaml, worker-patch.yaml
 ├── cilium/                                # values.yaml (eBPF kube-proxy replacement, socketLB, Hubble)
 ├── netboot/                               # kustomization.yaml, namespace.yaml, dnsmasq.{conf,yaml}, nginx.{conf,yaml}, boot.ipxe
 └── substrate/                             # spark/{compose.yaml,pg_hba.conf,systemd/*}, substrate-install.yaml, homelab-component/, workerpool.yaml, counter-template.yaml
