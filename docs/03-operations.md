@@ -6,20 +6,19 @@ All day-2 commands are written explicitly — no wrapper scripts, no hidden loop
 
 ## 1. Upgrading Talos Linux
 
-### 1.1 Upgrade the netbooted workers
+### 1.1 Upgrade the workers (and keep PXE assets in sync)
 
 ```mermaid
 flowchart LR
     E["1. Bump TALOS_VERSION\nin cluster.env"]
     R["2. python3 render.py\n& source cluster.env"]
-    A["3. kubectl apply -k\nbuild/netboot/"]
-    I["4. nginx fetch-assets\ninitContainer syncs\nnew kernel + initramfs"]
-    W["5. Per Worker:\ndrain -> talosctl reboot\n-> wait Ready -> uncordon"]
+    A["3. kubectl apply -k\nbuild/netboot/\n(syncs PXE assets)"]
+    W["4. Per Worker:\ndrain -> talosctl upgrade\n-> wait Ready -> uncordon"]
 
-    E --> R --> A --> I --> W
+    E --> R --> A --> W
 ```
 
-Because workers netboot on every reboot and `nginx`'s `fetch-assets` `initContainer` tracks `TALOS_VERSION`, upgrading all workers starts with editing **one** line in [`cluster.env`](../cluster.env):
+Because workers are installed onto mSATA via PXE `UnattendedInstallConfig`, day-2 upgrades use Talos's native `talosctl upgrade` (preserving local `STATE`/`EPHEMERAL`), while syncing `build/netboot/` keeps PXE assets current for any future replacement or freshly wiped worker:
 
 1. Bump `TALOS_VERSION` in `cluster.env`, re-render `build/`, and reload your shell:
    ```bash
@@ -27,21 +26,18 @@ Because workers netboot on every reboot and `nginx`'s `fetch-assets` `initContai
    python3 render.py
    source cluster.env
    ```
-2. Check Image Factory's kernel args for the target release and update [`netboot/boot.ipxe`](../netboot/boot.ipxe) if any kernel flags changed (then re-run `python3 render.py` — Kustomize's `configMapGenerator` hashes the file and rolls `nginx` automatically):
+2. Sync the netboot stack so fresh/reprovisioned workers also get `${TALOS_VERSION}` (check Image Factory kernel args first if upgrading across minor releases):
    ```bash
    curl -fsSL "https://pxe.factory.talos.dev/pxe/${TALOS_SCHEMATIC}/${TALOS_VERSION}/metal-amd64"
-   ```
-3. Apply the rendered netboot Kustomization — `nginx` rolls automatically, its `initContainer` atomically downloads the new kernel and initramfs, and updates `/assets/version.txt`:
-   ```bash
    kubectl apply -k build/netboot/
    kubectl -n netboot rollout status deploy/nginx
-   kubectl -n netboot logs deploy/nginx -c fetch-assets
    curl -fsS "http://${CONTROLPLANE_IP}:${NETBOOT_HTTP_PORT}/assets/version.txt"
    ```
-4. Roll each worker explicitly, one at a time, confirming it returns `Ready` before moving to the next (replace `<worker-name>` and `<worker-ip>` from `WORKER_NAMES` / `WORKER_IPS`):
+3. Upgrade each worker explicitly, one at a time, confirming it returns `Ready` before moving to the next (replace `<worker-name>` and `<worker-ip>` from `WORKER_NAMES` / `WORKER_IPS`):
    ```bash
    kubectl drain <worker-name> --ignore-daemonsets --delete-emptydir-data
-   talosctl -n <worker-ip> reboot
+   talosctl -n <worker-ip> upgrade \
+     --image "factory.talos.dev/metal-installer/${TALOS_SCHEMATIC}:${TALOS_VERSION}"
    kubectl wait --for=condition=Ready "node/<worker-name>" --timeout=10m
    kubectl uncordon <worker-name>
    ```
@@ -269,7 +265,7 @@ flowchart TD
     NB -->|"Yes"| NB2{"HTTP status in\nnginx logs?"}
     NB2 -->|"403"| NB3["DHCP IP not in WORKER_IPS\nCheck router reservation"]
     NB2 -->|"Timeout / Init error"| NB4["Check nginx fetch-assets logs\n& /assets/version.txt"]
-    NB2 -->|"No fetch after reboot"| NB5["Verify 0 UnattendedInstallConfig\n& talosctl reset STATE/EPHEMERAL"]
+    NB2 -->|"no such attribute: system_disk"| NB5["Verify UnattendedInstallConfig in\nworker.yaml matches SATA mSATA"]
 
     S -->|"Substrate pod / Actor failing"| SUB{"Which component?"}
     SUB -->|"ate-api-server"| SUB1["Check Postgres SAN IP:${SPARK_IP}\n& sslmode=verify-full + DSN users"]
@@ -293,20 +289,16 @@ flowchart TD
 | Pods rejected: `violates PodSecurity "baseline"` | `netboot` namespace labels missing | `kubectl apply -f build/netboot/namespace.yaml` |
 | `dnsmasq` `CrashLoopBackOff` (`address already in use`) | Previous pod still bound UDP/67 | `strategy: Recreate` is set; if stuck, `kubectl -n netboot scale deploy/dnsmasq --replicas=0` then `1` |
 
-#### If a worker stops netbooting
+#### Reprovisioning a worker from scratch (zero USB)
 
-If a worker reboots without logging `GET /config/worker.yaml` in `nginx`, an `UnattendedInstallConfig` slipped into `worker.yaml` or something wrote a bootloader to its mSATA:
+To cleanly wipe a worker and let it PXE-reinstall from `cp-00`:
 
 ```bash
-# Confirm the served config has zero UnattendedInstallConfig documents
-kubectl -n netboot get secret machine-config -o jsonpath='{.data.worker\.yaml}' \
-  | base64 -d | grep -c 'UnattendedInstallConfig'    # expect 0
-
-# Wipe STATE + EPHEMERAL and reboot
-talosctl -n <worker-ip> reset --graceful=false --reboot \
-  --system-labels-to-wipe STATE \
-  --system-labels-to-wipe EPHEMERAL
+# If the worker is reachable via talosctl:
+talosctl -n <worker-ip> reset --graceful=false --reboot
 ```
+
+If an old incompatible Talos install (e.g. v1.13) is stuck on mSATA and cannot be reached via `talosctl`, reboot the unit, press `e` at its local boot menu, append `talos.experimental.wipe=system`, boot (power-cycle if it stalls after `teardownLifecycle`), and let it fall through to PXE for a clean `v1.14` unattended install.
 
 ### Agent Substrate & NetworkPolicies
 
@@ -326,8 +318,7 @@ talosctl -n <worker-ip> reset --graceful=false --reboot \
 
 ## 9. Risk Register
 
-1. **Cold-start dependency:** The control plane must boot Talos, Cilium, `dnsmasq`, and `nginx` before any worker can finish netbooting. `goto retry` in `boot.ipxe`, offline-cached assets in `/var/lib/netboot/assets`, and closed `JPWR` jumpers make power recovery unattended (even with no internet), but expect 3–5 minutes after an outage.
-2. **Single control plane:** No etcd quorum. Mitigate with regular `talosctl etcd snapshot` backups plus off-host copies of `secrets.yaml` and `talosconfig`.
+1. **Single control plane:** No etcd quorum — if `cp-00` is down, the Kubernetes API is unavailable (workers still boot from local mSATA, and rejoin automatically once `cp-00` recovers). Mitigate with regular `talosctl etcd snapshot` backups plus off-host copies of `secrets.yaml` and `talosconfig`.
 3. **8 GB RAM / 2 cores per FW2B:** Keep resource requests and limits explicit on every workload. Never run databases, Cilium Operator, Hubble Relay, or storage engines on the FW2Bs.
 4. **Router DHCP dependency:** Losing router reservations breaks worker hostnames and the `nginx` IP allowlist. Back up your router configuration.
 5. **The Spark is a single point of failure for Actor state:** PostgreSQL and RustFS live on one machine. Back them up together.

@@ -65,9 +65,10 @@ def validate_values(values: dict[str, str]) -> None:
         if not raw_port.isdigit() or not (1 <= int(raw_port) <= 65535):
             sys.exit(f"error: {key} must be a TCP/UDP port in 1..65535, got {raw_port!r}")
 
-    wipe = values.get("TALOS_CONTROLPLANE_WIPE", "")
-    if wipe not in ("true", "false"):
-        sys.exit(f"error: TALOS_CONTROLPLANE_WIPE must be 'true' or 'false', got {wipe!r}")
+    for wipe_key in ("TALOS_CONTROLPLANE_WIPE", "TALOS_WORKER_WIPE"):
+        wipe = values.get(wipe_key, "")
+        if wipe not in ("true", "false"):
+            sys.exit(f"error: {wipe_key} must be 'true' or 'false', got {wipe!r}")
 
 
 def load_env(path: Path) -> dict[str, str]:

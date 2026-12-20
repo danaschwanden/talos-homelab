@@ -82,7 +82,7 @@ talosctl gen secrets -o secrets.yaml
 Two pure **Talos v1.14** multi-document files capture the entire cluster configuration — zero legacy `machine:` / `cluster:` blocks:
 
 - **[`build/talos/controlplane-patch.yaml`](../talos/controlplane-patch.yaml):** `UnattendedInstallConfig`, `HostnameConfig`, `KubeNodeConfig` (removes `NoSchedule` taint + labels `ate.dev/workloadType=ate-system-infra`), deletes `KubeFlannelCNIConfig`, disables `KubeProxyConfig`.
-- **[`build/talos/worker-patch.yaml`](../talos/worker-patch.yaml):** explicitly deletes `UnattendedInstallConfig` (guarantees netboot-every-boot), `HostnameConfig` (`auto: "off"` for DHCP option 12), `KubeNodeConfig` (`hardware: ${WORKER_HARDWARE_LABEL}`), `KubeletConfig`, `SysctlConfig` (gVisor sysctls).
+- **[`build/talos/worker-patch.yaml`](../talos/worker-patch.yaml):** idempotent `UnattendedInstallConfig` (PXE-installs once to FW2B SATA mSATA so Talos creates `system_disk` for `STATE` + `EPHEMERAL`), `HostnameConfig` (`auto: "off"` for DHCP option 12), `KubeNodeConfig` (`hardware: ${WORKER_HARDWARE_LABEL}`), `KubeletConfig`, `SysctlConfig` (gVisor sysctls).
 
 Because Talos v1.14 ships **Kubernetes 1.37**, `PodCertificateRequest` and `ClusterTrustBundle` are GA (`certificates.k8s.io/v1`) and enabled by default, and **KubePrism** (`localhost:7445`) is enabled by default.
 
@@ -109,8 +109,8 @@ grep -A5 'kind: KubeNodeConfig'          controlplane.yaml   # expect ate-system
 grep -c  'kind: KubeFlannelCNIConfig'    controlplane.yaml   # expect 0
 grep -A2 'kind: KubeProxyConfig'         controlplane.yaml   # expect enabled: false
 
-# Workers: ZERO UnattendedInstallConfig (guarantees netboot-every-boot)
-grep -c  'UnattendedInstallConfig'       worker.yaml         # expect 0
+# Workers: SATA unattended install + hardware placement label
+grep -A6 'kind: UnattendedInstallConfig' worker.yaml         # expect disk.transport == "sata"
 grep -A3 'kind: KubeNodeConfig'          worker.yaml         # expect hardware: ${WORKER_HARDWARE_LABEL}
 ```
 
@@ -129,6 +129,8 @@ Flash `metal-amd64.iso` to a USB stick (e.g., `diskutil list` + `sudo dd if=meta
 ### B1. Boot the control plane from USB
 
 Boot the NUC from the USB stick. It starts in Talos maintenance mode and displays its IP on the console — confirm it matches `${CONTROLPLANE_IP}`.
+
+> **Reprovisioning a NUC that already has an older Talos install on NVMe?** The Talos ISO ships with `talos.halt_if_installed=1`, which halts at `STAGE: Booting` before opening `:50000`. At the USB's **GRUB menu**, press **`e`**, remove `talos.halt_if_installed=1`, append `talos.experimental.wipe=system`, and press **`Ctrl+X`**. Talos wipes the old partitions and reboots (power-cycle if it pauses after `teardownLifecycle`); on the next normal USB boot it enters `STAGE: maintenance`.
 
 ### B2. Point `talosctl` at the control plane and confirm the install disk
 
@@ -232,7 +234,7 @@ sequenceDiagram
     W->>N: HTTP GET /assets/vmlinuz-amd64 & initramfs-amd64.xz
     W->>N: HTTP GET /config/worker.yaml (IP-allowlisted)
     N-->>W: 200 OK (403 for all non-worker IPs)
-    Note over W: Boots Talos into RAM + mSATA STATE/EPHEMERAL, joins K8s
+    Note over W: Installs Talos once to mSATA, reboots from disk & joins K8s
 ```
 
 ### C1. Cross-check `boot.ipxe` kernel arguments against Image Factory
@@ -307,16 +309,15 @@ Connect HDMI or an RJ45 serial console at **115200 8N1**. Power on and check whi
 Protectli's coreboot build includes an **iPXE ROM in flash**, which skips TFTP chainloading entirely. `dnsmasq` detects option 175 on the first DHCP request and immediately hands back `http://${CONTROLPLANE_IP}:${NETBOOT_HTTP_PORT}/boot.ipxe`.
 
 1. Power on and press `F11` to verify a network / iPXE boot entry is listed.
-2. Select it once while watching `dnsmasq` and `nginx` logs to confirm it skips TFTP and fetches `/boot.ipxe` directly.
-3. Reboot **without touching the keyboard**. With no bootloader on the mSATA, SeaBIOS should fall through to the network ROM automatically.
-   - If it stops at a prompt instead of falling through: boot `ipxe.usb` (from <https://boot.ipxe.org/>) on a **rear USB 2.0 port**, reflash coreboot with a persistent `bootorder` file, or flash AMI BIOS and follow Path D-ami.
+2. On a blank mSATA, SeaBIOS falls straight through to iPXE automatically (or press `F11` to select iPXE once). Once `UnattendedInstallConfig` installs Talos to mSATA, subsequent boots run directly from mSATA in ~10 seconds — no BIOS gymnastics needed.
+   - If your coreboot build lacks a flash iPXE ROM: boot `ipxe.usb` (from <https://boot.ipxe.org/>) on a **rear USB 2.0 port** for initial provisioning, or flash AMI BIOS and follow Path D-ami.
 
 ### Path D-ami — AMI BIOS
 
 1. Power on and press `Delete` to enter setup.
 2. Go to **Advanced → CSM Configuration → Network → Legacy** (exposes the Intel i211 NICs as PXE boot devices).
 3. Press `F4` (**Save & Exit**) and reboot.
-4. Re-enter setup. Under **Boot**, set **Network** first and **disable/remove the mSATA boot entry**.
+4. Keep **mSATA first, Network second** (factory default): a blank mSATA falls through to PXE for unattended install, and every subsequent boot starts directly from mSATA. (Or press `F11` to force PXE once.)
 
 ### Common to both firmwares (all units)
 
@@ -326,9 +327,11 @@ Protectli's coreboot build includes an **iPXE ROM in flash**, which skips TFTP c
 
 ---
 
-## Phase E — Bring Up the First Worker and Verify Netboot-Every-Boot
+## Phase E — Provision the First Worker via PXE Unattended Install
 
-Bring up your **first** worker first (e.g. first entry of `WORKER_NAMES` / `WORKER_IPS`) and watch the full chain.
+Bring up your **first** worker first (e.g. first entry of `WORKER_NAMES` / `WORKER_IPS`) and watch the full PXE-to-mSATA install flow.
+
+> **Reprovisioning a worker that already has an older Talos install (e.g. v1.13) on mSATA?** Either wipe its mSATA first (at its local boot menu press `e`, append `talos.experimental.wipe=system`, boot, then power-cycle after `teardownLifecycle`), **or** temporarily set `TALOS_WORKER_WIPE="true"` in `cluster.env`, re-run `python3 render.py` + Step A3 + `machine-config` Secret update, and force PXE once via `F11` (then set `TALOS_WORKER_WIPE="false"` afterward).
 
 ```bash
 FIRST_WORKER_IP="${WORKER_IPS%% *}"
@@ -340,20 +343,20 @@ FIRST_WORKER_IP="${WORKER_IPS%% *}"
    kubectl -n netboot logs -f deploy/nginx -c nginx
    ```
    Expect `200` responses from `${FIRST_WORKER_IP}` for `GET /boot.ipxe`, `GET /assets/vmlinuz-amd64`, `GET /assets/initramfs-amd64.xz`, and `GET /config/worker.yaml`.
-3. Watch it join Kubernetes and Cilium initialize on it:
+3. Talos runs `UnattendedInstallConfig` once onto the SATA mSATA SSD, reboots into **`Talos ${TALOS_VERSION}`** directly from mSATA, and joins Kubernetes. Watch it become `Ready`:
    ```bash
    kubectl get nodes -w
    ```
-4. Inspect the volumes provisioned on its mSATA (should show `STATE` + `EPHEMERAL`, no boot/EFI install):
+4. Inspect the volumes provisioned on its mSATA (`BOOT`, `META`, `STATE`, `EPHEMERAL`) and confirm its Talos version:
    ```bash
+   talosctl -n "${FIRST_WORKER_IP}" version
    talosctl -n "${FIRST_WORKER_IP}" get volumestatus
    ```
-5. **The critical reboot test** — reboot it while watching `nginx` logs to confirm it netboots again rather than booting from disk:
+5. **Reboot test** — verify it reboots cleanly into `${TALOS_VERSION}` from mSATA and returns `Ready` without waiting on PXE:
    ```bash
    talosctl -n "${FIRST_WORKER_IP}" reboot
-   kubectl -n netboot logs -f deploy/nginx -c nginx
+   kubectl get nodes -w
    ```
-   A fresh `GET /config/worker.yaml` from `${FIRST_WORKER_IP}` proves netboot-every-boot is working. If no fetch appears, see [Troubleshooting](03-operations.md#if-a-worker-stops-netbooting).
 
 ---
 

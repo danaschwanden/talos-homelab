@@ -72,7 +72,7 @@ flowchart LR
     rule --> fw --> pool
 ```
 
-- **FW2B boot model:** Full RAM-only Talos netboot ([talos#11317](https://github.com/siderolabs/talos/issues/11317)) is still evolving. [`talos/worker-patch.yaml`](talos/worker-patch.yaml) deletes Talos v1.14's `UnattendedInstallConfig`, so workers netboot on **every** boot and use mSATA strictly for `STATE` + `EPHEMERAL` (no bootloader written). Both AMI BIOS and coreboot (built-in iPXE ROM) work without reflashing.
+- **FW2B boot model:** True RAM-only Talos netboot ([talos#11317](https://github.com/siderolabs/talos/issues/11317)) is not yet available in Talos v1.14 — `STATE` requires a `system_disk` and rejects custom `VolumeConfig` provisioning. [`talos/worker-patch.yaml`](talos/worker-patch.yaml) therefore uses Talos v1.14's idempotent `UnattendedInstallConfig` (`disk.transport == "sata"`): blank FW2Bs PXE-boot from `cp-00`, install Talos once onto mSATA, and boot directly from mSATA on subsequent reboots (zero USB sticks, faster power-outage recovery, and native `talosctl upgrade`). Both AMI BIOS and coreboot work without reflashing.
 
 ---
 
@@ -125,7 +125,7 @@ talos-homelab/
 | ADR | Decision |
 |---|---|
 | [ADR 0001](docs/adr/0001-substrate-state-on-the-spark.md) | Substrate state (PostgreSQL 19 + RustFS 1.0.7) lives on the Spark, behind a single pinned `CA:FALSE` TLS cert |
-| [ADR 0002](docs/adr/0002-netboot-every-boot-and-self-syncing-netboot.md) | Netboot-every-boot workers (`UnattendedInstallConfig` deleted), `except-interface` dnsmasq, and `configMapGenerator` + `fetch-assets` initContainer |
+| [ADR 0002](docs/adr/0002-netboot-every-boot-and-self-syncing-netboot.md) | PXE unattended install to worker mSATA (`UnattendedInstallConfig`), `except-interface` dnsmasq, and `configMapGenerator` + `fetch-assets` initContainer |
 | [ADR 0003](docs/adr/0003-cilium-ebpf-cni-and-talos-guardrails.md) | Cilium kube-proxy-less eBPF CNI with `socketLB.hostNamespaceOnly: true` and `bpf.masquerade: false` |
 | [ADR 0004](docs/adr/0004-homogeneous-workerpool-and-talos-substrate-install.md) | Homogeneous FW2B WorkerPool placement and Talos-portable `atelet` credential-provider patching |
 | [ADR 0005](docs/adr/0005-single-config-and-data-only-renderer.md) | Single `cluster.env` + data-only `render.py` → `build/` over `envsubst`, Kustomize replacements, or wrapper scripts |

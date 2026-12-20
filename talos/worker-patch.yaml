@@ -2,11 +2,19 @@
 # Pure Talos v1.14 multi-document YAML — applied in one flag:
 #   talosctl gen config ... --config-patch-worker @build/talos/worker-patch.yaml
 
-# 1. CRITICAL: explicitly delete Talos v1.14's default UnattendedInstallConfig so
-#    workers NEVER write a bootloader to local disk (disk holds STATE + EPHEMERAL only).
+# 1. Idempotent PXE unattended install onto the worker's local disk (FW2B mSATA).
+#    In Talos v1.14, the STATE volume always locates `system_disk` (custom
+#    VolumeConfig provisioning on STATE is rejected), so blank PXE workers must
+#    install to local disk once. Subsequent boots detect the install and skip
+#    re-installing automatically; day-2 upgrades use `talosctl upgrade`.
 apiVersion: v1alpha1
 kind: UnattendedInstallConfig
-$patch: delete
+installer:
+  image: factory.talos.dev/metal-installer/{{TALOS_SCHEMATIC}}:{{TALOS_VERSION}}
+provisioning:
+  diskSelector:
+    match: {{TALOS_WORKER_DISK_MATCH}}
+  wipe: {{TALOS_WORKER_WIPE}}
 ---
 # 2. Accept hostnames from router DHCP reservations (option 12), so all workers
 #    share a single worker.yaml config.
