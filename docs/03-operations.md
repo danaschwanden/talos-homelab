@@ -221,13 +221,13 @@ Whenever you change `cluster.env` or [`talos/worker-patch.yaml`](../talos/worker
 python3 render.py
 source cluster.env
 
-# 1. Regenerate worker.yaml
+# 1. Regenerate only worker.yaml (preserves your configured ./talosconfig)
 talosctl gen config "${CLUSTER_NAME}" "https://${CONTROLPLANE_IP}:6443" \
   --with-secrets secrets.yaml \
   --talos-version "${TALOS_VERSION}" \
-  --config-patch-control-plane @build/talos/controlplane-patch.yaml \
   --config-patch-worker @build/talos/worker-patch.yaml \
-  --with-docs=false --with-examples=false --force --output-dir .
+  --with-docs=false --with-examples=false \
+  --output-types worker --output worker.yaml --force
 
 # 2. Validate strictly
 talosctl validate --config worker.yaml --mode metal --strict

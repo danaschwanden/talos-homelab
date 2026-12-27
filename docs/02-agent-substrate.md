@@ -53,10 +53,11 @@ kubectl api-resources --api-group=certificates.k8s.io
 kubectl get node "${CONTROLPLANE_HOSTNAME}" -L ate.dev/workloadType
 # Expect: ate-system-infra
 
-# Confirm all workers carry the placement label and gVisor user-namespace sysctl
+# Confirm all workers carry the placement label and gVisor sysctls
 kubectl get nodes -l "hardware=${WORKER_HARDWARE_LABEL}"
-talosctl -n "${WORKER_IPS_CSV}" read /proc/sys/user/max_user_namespaces
-# Expect: 11255 on all workers
+talosctl -n "${WORKER_IPS_CSV}" get kernelparamstatus \
+  | grep -E 'max_user_namespaces|max_map_count|proxy_arp'
+# Expect: 11255, 262144, and 1 on all workers
 ```
 
 > Workers must be able to reach `storage.googleapis.com` — `atelet` downloads the checksum-pinned gVisor `runsc` bundle defined by `SandboxConfig/gvisor-default` from the public `gs://gvisor` bucket and caches it locally in `/var/lib/ate/sandbox-asset-cache`.
