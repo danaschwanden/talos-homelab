@@ -138,7 +138,7 @@ READWRITE_PW="$(openssl rand -hex 24)"
 printf 'OWNER_PW=%s\nREADWRITE_PW=%s\n' "$OWNER_PW" "$READWRITE_PW"   # save in your password manager
 
 sudo docker compose -f compose.yaml exec -T postgres \
-  psql -U postgres -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 \
+  psql -U postgres -d "${POSTGRES_DB}" -1 -v ON_ERROR_STOP=1 \
     -v substrate_schema="${POSTGRES_SCHEMA}" \
     -v substrate_owner_role="${POSTGRES_OWNER_ROLE}" \
     -v substrate_owner_user="${POSTGRES_OWNER_USER}" \
