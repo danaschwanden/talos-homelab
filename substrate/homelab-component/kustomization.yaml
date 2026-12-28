@@ -8,22 +8,47 @@ resources:
   - empty-credential-provider.yaml
 
 patches:
-  # 1. Shared S3 storage settings (consumed via envFrom by atelet and ate-api-server).
-  #    Credentials come from Secret/ate-storage-credentials created in Phase 3.
+  # 1. Point ate-api-server's objectstore-plugin initContainer at RustFS on the Spark,
+  #    pulling S3 credentials from Secret/ate-storage-credentials created in Phase 3.
   - patch: |-
-      apiVersion: v1
-      kind: ConfigMap
+      apiVersion: apps/v1
+      kind: Deployment
       metadata:
-        name: ate-storage-config
+        name: ate-api-server
         namespace: {{SUBSTRATE_NAMESPACE}}
-      data:
-        ATE_STORAGE_BACKEND: s3
-        AWS_REGION: {{RUSTFS_REGION}}
-        AWS_ENDPOINT_URL: http://{{SPARK_IP}}:{{RUSTFS_PORT}}
-        AWS_S3_USE_PATH_STYLE: "true"
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: objectstore-plugin
+                env:
+                  - name: ATE_STORAGE_BACKEND
+                    value: s3
+                  - name: AWS_REGION
+                    value: {{RUSTFS_REGION}}
+                  - name: AWS_ENDPOINT_URL
+                    value: http://{{SPARK_IP}}:{{RUSTFS_PORT}}
+                  - name: AWS_S3_USE_PATH_STYLE
+                    value: "true"
+                  - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                    value: when_required
+                  - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+                    value: when_required
+                  - name: AWS_ACCESS_KEY_ID
+                    valueFrom:
+                      secretKeyRef:
+                        name: ate-storage-credentials
+                        key: AWS_ACCESS_KEY_ID
+                  - name: AWS_SECRET_ACCESS_KEY
+                    valueFrom:
+                      secretKeyRef:
+                        name: ate-storage-credentials
+                        key: AWS_SECRET_ACCESS_KEY
 
-  # 2. Replace GKE hostPath image-credential-provider volumes on atelet with
-  #    portable emptyDir + ConfigMap (mounted as a single file via subPath).
+  # 2. Adapt atelet for Talos + RustFS:
+  #    - Point atelet's objectstore-plugin initContainer at the same RustFS endpoint/Secret.
+  #    - Replace GKE hostPath image-credential-provider volumes with portable emptyDir +
+  #      ConfigMap (mounted as a single file via subPath).
   - patch: |-
       apiVersion: apps/v1
       kind: DaemonSet
@@ -33,6 +58,31 @@ patches:
       spec:
         template:
           spec:
+            initContainers:
+              - name: objectstore-plugin
+                env:
+                  - name: ATE_STORAGE_BACKEND
+                    value: s3
+                  - name: AWS_REGION
+                    value: {{RUSTFS_REGION}}
+                  - name: AWS_ENDPOINT_URL
+                    value: http://{{SPARK_IP}}:{{RUSTFS_PORT}}
+                  - name: AWS_S3_USE_PATH_STYLE
+                    value: "true"
+                  - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                    value: when_required
+                  - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+                    value: when_required
+                  - name: AWS_ACCESS_KEY_ID
+                    valueFrom:
+                      secretKeyRef:
+                        name: ate-storage-credentials
+                        key: AWS_ACCESS_KEY_ID
+                  - name: AWS_SECRET_ACCESS_KEY
+                    valueFrom:
+                      secretKeyRef:
+                        name: ate-storage-credentials
+                        key: AWS_SECRET_ACCESS_KEY
             containers:
               - name: atelet
                 volumeMounts:
@@ -69,3 +119,6 @@ patches:
         OTEL_TRACES_EXPORTER: none
         OTEL_METRICS_EXPORTER: none
         OTEL_LOGS_EXPORTER: console
+        ATE_WORKER_OTEL_TRACES_EXPORTER: none
+        ATE_WORKER_OTEL_METRICS_EXPORTER: none
+        ATE_WORKER_OTEL_LOGS_EXPORTER: console

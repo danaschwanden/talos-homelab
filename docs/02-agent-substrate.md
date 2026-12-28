@@ -12,7 +12,7 @@ flowchart TB
     end
 
     subgraph Workers["wn-01 .. wn-04 · hardware=fw2b"]
-        ateletW["atelet + objectstore-plugin\n(envFrom: ate-storage-config/credentials)"]
+        ateletW["atelet + objectstore-plugin\n(RustFS S3 + ate-storage-credentials)"]
         wrk["gVisor Worker Pods (ate.dev/v1 WorkerPool)\nCilium eBPF NetworkPolicies Enforced"]
     end
 
@@ -203,7 +203,7 @@ git clone --depth 1 --branch "${SUBSTRATE_VERSION}" https://github.com/agent-sub
 ```mermaid
 flowchart LR
     up["Upstream Base\nmanifests/ate-install/base\n(GKE defaults)"]
-    comp["build/substrate/homelab-component\n1. ate-storage-config -> S3 RustFS\n2. atelet volumes -> emptyDir + empty ConfigMap\n3. Delete GKE PodMonitoring\n4. ate-otel-config -> console only"]
+    comp["build/substrate/homelab-component\n1. ate-api-server & atelet objectstore-plugin -> S3 RustFS\n2. atelet volumes -> emptyDir + empty ConfigMap\n3. Delete GKE PodMonitoring\n4. ate-otel-config -> console only"]
     out["Rendered Kubernetes YAML\nVerified via kubectl kustomize\nApplied by ate-setup"]
 
     up --> out
@@ -228,8 +228,8 @@ Verify the exact diff and preview the rendered manifests with `kubectl kustomize
 ```bash
 git -C ~/src/substrate diff manifests/ate-install/base/kustomization.yaml
 
-# Inspect rendered storage config, PodMonitoring removal, and zero GKE hostPaths
-kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -A 15 'name: ate-storage-config'
+# Inspect rendered objectstore-plugin S3 wiring, PodMonitoring removal, and zero GKE hostPaths
+kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -A 25 'name: objectstore-plugin'
 kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -n 'PodMonitoring' || echo "PodMonitoring removed"
 kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -nE '/home/kubernetes|/etc/srv/kubernetes' || echo "No GKE hostPaths remain"
 ```

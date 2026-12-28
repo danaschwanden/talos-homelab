@@ -71,7 +71,7 @@ resources:
 snapshotConfig:
   preferredFidelity: SNAPSHOT_FIDELITY_MEMORY
   # `gs://` is Substrate's canonical location URI scheme; atelet routes it to
-  # RustFS via ate-storage-config (ATE_STORAGE_BACKEND=s3).
+  # RustFS via objectstore-plugin (ATE_STORAGE_BACKEND=s3).
   storageLocation: gs://{{SNAPSHOT_BUCKET}}/{{SUBSTRATE_ATESPACE}}/counter/
 volumes:
   - name: data
