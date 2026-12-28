@@ -80,7 +80,7 @@ cilium status --wait
 
 1. Review the release notes for the target tag — especially `pkg/postgressetup/setup.sql`, WorkerPool `NetworkPolicy` changes, and `atelet.yaml` flags.
 2. Bump `SUBSTRATE_VERSION` in `cluster.env` (updates both `substrate-install.yaml` and `workerpool.yaml` in one edit), then run `python3 render.py && source cluster.env`.
-3. Fetch and check out `${SUBSTRATE_VERSION}` in `~/src/substrate`, re-add the `components:` entry pointing to `build/substrate/homelab-component`, and inspect the rendered YAML with `kubectl kustomize ~/src/substrate/manifests/ate-install/base`.
+3. Fetch and check out `${SUBSTRATE_VERSION}` in `~/src/substrate`, re-add the `components:` entry pointing to `build/substrate/homelab-component`, and inspect the rendered YAML with `kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base`.
 4. Re-run `go run ./cmd/ate-setup deploy ate-system ...` (from [Part 2, Phase 3](02-agent-substrate.md#phase-3--deploy-agent-substrate)) and `kubectl apply -f build/substrate/workerpool.yaml`.
 5. Update `kubectl-ate` to `${SUBSTRATE_VERSION}` (Part 2, Step 2.1).
 
@@ -315,7 +315,7 @@ If an old incompatible Talos install (e.g. v1.13) is stuck on mSATA and cannot b
 |---|---|---|
 | `ate-api-server` logs `certificate is not valid for ${SPARK_IP}` | Postgres cert missing `IP:${SPARK_IP}` SAN | `openssl x509 -in /srv/substrate/certs/postgres.crt -noout -ext subjectAltName` |
 | `ate-api-server` logs `no pg_hba.conf entry` | Plaintext attempt, wrong username, or cross-subnet NAT changing source IP | Confirm `sslmode=verify-full`, `${POSTGRES_OWNER_USER}` / `${POSTGRES_READWRITE_USER}`, and that `pg_hba.conf` matches the source IP Postgres sees |
-| `atelet` `CrashLoopBackOff` (`read-only file system`) | GKE host-path mount still present in `atelet` | `kubectl kustomize ~/src/substrate/manifests/ate-install/base \| grep -n /home/kubernetes` |
+| `atelet` `CrashLoopBackOff` (`read-only file system`) | GKE host-path mount still present in `atelet` | `kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base \| grep -n /home/kubernetes` |
 | `ate-setup` fails with `unknown setting` | Typo or removed key in `substrate-install.yaml` | Compare keys against `~/src/substrate/docs/guides/operator-install.md` |
 | `ate-setup` fails with `no matches for kind PodMonitoring` | Homelab Component not attached to `base` | Check `git -C ~/src/substrate diff manifests/ate-install/base/kustomization.yaml` |
 | `kubectl ate proxy actor` returns `403` / rejected | Missing `--ingress-allowed-spiffe-ids` | Confirm `spiffe://cluster.local/ns/${SUBSTRATE_NAMESPACE}/sa/atenet-client` was passed to `ate-setup` |

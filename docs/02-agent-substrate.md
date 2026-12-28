@@ -229,9 +229,9 @@ Verify the exact diff and preview the rendered manifests with `kubectl kustomize
 git -C ~/src/substrate diff manifests/ate-install/base/kustomization.yaml
 
 # Inspect rendered storage config, PodMonitoring removal, and zero GKE hostPaths
-kubectl kustomize ~/src/substrate/manifests/ate-install/base | grep -A 15 'name: ate-storage-config'
-kubectl kustomize ~/src/substrate/manifests/ate-install/base | grep -n 'PodMonitoring' || echo "PodMonitoring removed"
-kubectl kustomize ~/src/substrate/manifests/ate-install/base | grep -nE '/home/kubernetes|/etc/srv/kubernetes' || echo "No GKE hostPaths remain"
+kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -A 15 'name: ate-storage-config'
+kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -n 'PodMonitoring' || echo "PodMonitoring removed"
+kubectl kustomize --load-restrictor=LoadRestrictionsNone ~/src/substrate/manifests/ate-install/base | grep -nE '/home/kubernetes|/etc/srv/kubernetes' || echo "No GKE hostPaths remain"
 ```
 
 ---
