@@ -17,5 +17,5 @@ WorkingDirectory={{SPARK_STACK_DIR}}
 EnvironmentFile={{SPARK_STACK_DIR}}/rustfs.env
 ExecStart=/usr/bin/install -d -m 0700 {{SPARK_BACKUP_DIR}}
 ExecStart=/bin/sh -euc 'docker compose -f compose.yaml exec -T postgres pg_dump -U postgres -d {{POSTGRES_DB}} --format=custom > "{{SPARK_BACKUP_DIR}}/substrate-$(date +%%F).pgdump"'
-ExecStart=/bin/sh -euc 'AWS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY" AWS_REGION="{{RUSTFS_REGION}}" aws --endpoint-url "http://{{SPARK_IP}}:{{RUSTFS_PORT}}" s3 sync "s3://{{SNAPSHOT_BUCKET}}/" "{{SPARK_BACKUP_DIR}}/{{SNAPSHOT_BUCKET}}/" --delete'
+ExecStart=/bin/sh -euc 'AWS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY" AWS_REGION="{{RUSTFS_REGION}}" AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required aws --endpoint-url "http://{{SPARK_IP}}:{{RUSTFS_PORT}}" s3 sync "s3://{{SNAPSHOT_BUCKET}}/" "{{SPARK_BACKUP_DIR}}/{{SNAPSHOT_BUCKET}}/" --delete'
 ExecStart=/usr/bin/find {{SPARK_BACKUP_DIR}} -maxdepth 1 -name 'substrate-*.pgdump' -mtime +14 -delete

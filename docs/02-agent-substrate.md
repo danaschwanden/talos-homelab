@@ -154,9 +154,13 @@ sudo docker compose -f compose.yaml exec -T postgres \
 Run from the Spark or your workstation (requires the AWS CLI):
 
 ```bash
+set -a && source rustfs.env && set +a
 export AWS_ACCESS_KEY_ID="${RUSTFS_ACCESS_KEY}"
-export AWS_SECRET_ACCESS_KEY="<RUSTFS_SECRET_KEY from rustfs.env>"
+export AWS_SECRET_ACCESS_KEY="${RUSTFS_SECRET_KEY}"
 export AWS_REGION="${RUSTFS_REGION}"
+# Required with AWS CLI v2.23+ against RustFS to avoid SigV4 SignatureDoesNotMatch
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
 aws --endpoint-url "http://${SPARK_IP}:${RUSTFS_PORT}" s3api create-bucket --bucket "${SNAPSHOT_BUCKET}"
 aws --endpoint-url "http://${SPARK_IP}:${RUSTFS_PORT}" s3 ls

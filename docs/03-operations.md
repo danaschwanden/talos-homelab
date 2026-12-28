@@ -154,6 +154,12 @@ sudo docker compose -f compose.yaml exec -T postgres \
   pg_dump -U postgres -d "${POSTGRES_DB}" --format=custom \
   > "${SPARK_BACKUP_DIR}/substrate-$(date +%F).pgdump"
 
+set -a && source rustfs.env && set +a
+AWS_ACCESS_KEY_ID="${RUSTFS_ACCESS_KEY}" \
+AWS_SECRET_ACCESS_KEY="${RUSTFS_SECRET_KEY}" \
+AWS_REGION="${RUSTFS_REGION}" \
+AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
+AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
 aws --endpoint-url "http://${SPARK_IP}:${RUSTFS_PORT}" s3 sync \
   "s3://${SNAPSHOT_BUCKET}/" "${SPARK_BACKUP_DIR}/${SNAPSHOT_BUCKET}/" --delete
 ```
@@ -187,9 +193,12 @@ sudo docker compose -f compose.yaml exec -T postgres \
   < "${SPARK_BACKUP_DIR}/substrate-YYYY-MM-DD.pgdump"
 
 # 3. On the Spark: restore RustFS bucket contents to match that backup
+set -a && source rustfs.env && set +a
 export AWS_ACCESS_KEY_ID="${RUSTFS_ACCESS_KEY}"
-export AWS_SECRET_ACCESS_KEY="<RUSTFS_SECRET_KEY from rustfs.env>"
+export AWS_SECRET_ACCESS_KEY="${RUSTFS_SECRET_KEY}"
 export AWS_REGION="${RUSTFS_REGION}"
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 aws --endpoint-url "http://${SPARK_IP}:${RUSTFS_PORT}" s3 sync \
   "${SPARK_BACKUP_DIR}/${SNAPSHOT_BUCKET}/" "s3://${SNAPSHOT_BUCKET}/" --delete
 
